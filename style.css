@@ -71,7 +71,7 @@ button:focus-visible, .modes input:focus-visible + span { outline: 2px solid var
   touch-action: none;
 }
 
-canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+canvas { display: block; width: 100%; height: 100%; }
 .hud { position: absolute; top: 0; left: 0; right: 0; padding: 12px; justify-content: space-between; align-items: flex-start; background: linear-gradient(#170a29ec, #170a2900); pointer-events: none; }
 .hud-side { flex: 0 0 72px; display: grid; gap: 5px; }
 .hud-side > span, .boss-hud > span { font-size: 10px; font-weight: 760; color: #d8bbe9; }

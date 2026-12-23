@@ -1,49 +1,28 @@
 import { AMMO, FIELD, capacity, targetFor } from './combat.mjs';
-
 import { stageFor } from './stages.mjs';
 
-const gate = [
-  '....oooo......oooo....', '..ooddddo....oddddoo..', '.owllllldoooodlllllwo.',
-  'ooldddddddllddddddloo', 'oldlddddddwwdddddddlo',
-  'oldlddddowccwodddldlo', 'oldlddddwccccwdddldlo', 'oldlddddwccccwdddldlo',
-  'oldlddddowccwodddldlo', 'oldlddddddwwdddddddlo',
-  '.oldddddddlldddddldo.', '..ooddddo....oddddoo..', '....oooo......oooo....'
-];
-const gatePalette = { o: '#281525', d: '#764252', l: '#ed995d', w: '#ffefd0', c: '#8fffe1' };
-const pilot = [
-  '.......ooo.....', '......owwwo....', '.....owwccto...', '.....owcccto...',
-  '.....omcccto...', '...oommoooo....', '..ommomwwmo....', 'ommo.omwmooo...',
-  'oo...ommo.ocy..', '.....ooomoccy..', '....omo.oo.....', '....oo.omwo....',
-  '.......ooo.....'
-];
-const drone = [
-  '.....oodoo.....', '....olllldo....', '..oolllllldoo..', '.olllldllllldo.',
-  '.ollldlwwwlldo.', 'olllddwwwwwlddo', 'olllddwdwwdlddo', 'olllddwwwwwlddo',
-  '.ooddddddldoo.', '.odoooooooo.do.', 'odoo.oddo.oodo.', 'oo....oo....oo.'
-];
-const boss = [
-  '..........ooo..........', '....o....owmmo....o....', '...omo..owmwmo...omo...',
-  '..owmmo.owmmmo..owmmo..', '..owmmmoowmmmooowmmmo..', '...owmmmommmomowmmmo...',
-  'ooo.owmmmomomowmmmo.ooo', 'ommmooommmmmbmmmooommmo', 'ooooommmmmmmbmmmmooooo.',
-  '..ommmmmobcccbmmmmmo...', '.ommooomobcccbmooommo..', 'omoo..omobcwcbmo..oomo.',
-  'oo....ommobbbmmo....oo.', '.....owoommmmoowo......', '.....ommoommoommo......',
-  '....omooo.oo.ooomo.....', '...omo.........omo.....', '...oo...........oo.....'
-];
-const pilotPalette = { o: '#2b0a46', w: '#ffe9f5', c: '#79e8ff', t: '#275d8b', m: '#fb51b2', y: '#eac8ff' };
-const drPalette = { o: '#210d37', w: '#fff2cb', d: '#628a52', l: '#b0ee65' };
-const pinkPalette = { o: '#28093b', w: '#ffe5fd', d: '#a3399e', l: '#f477db' };
-const bossPalette = { o: '#2a1040', w: '#fff0c3', m: '#ef69d5', b: '#6d8457', c: '#b7f66a' };
+const SPRITE_CELL = 160;
+const CAST = {
+  pilot: { index: 0, size: 40 },
+  spread: { index: 1, size: 41 },
+  pierce: { index: 2, size: 41 },
+  boss: { index: 3, size: 82 },
+  gate: { index: 4, size: 79 }
+};
+const actors = new Image();
+actors.src = new URL('../assets/actors.webp', import.meta.url).href;
 
-function sprite(ctx, rows, colors, x, y, scale, flip = false) {
-  const left = Math.round(x - rows[0].length * scale / 2);
-  const top = Math.round(y - rows.length * scale / 2);
-  rows.forEach((row, ry) => {
-    [...row].forEach((pixel, rx) => {
-      if (pixel === '.') return;
-      ctx.fillStyle = colors[pixel];
-      ctx.fillRect(left + (flip ? row.length - 1 - rx : rx) * scale, top + ry * scale, scale, scale);
-    });
-  });
+function sprite(ctx, name, x, y, { scale = 1, flip = false, tilt = 0 } = {}) {
+  if (!actors.complete || !actors.naturalWidth) return;
+  const { index, size } = CAST[name];
+  const half = size * scale / 2;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(tilt);
+  if (flip) ctx.scale(-1, 1);
+  ctx.drawImage(actors, index * SPRITE_CELL, 0, SPRITE_CELL, SPRITE_CELL,
+    -half, -half, half * 2, half * 2);
+  ctx.restore();
 }
 
 function ring(ctx, x, y, radius, color, width = 1) {
@@ -55,26 +34,39 @@ function ring(ctx, x, y, radius, color, width = 1) {
 }
 
 function shadow(ctx, x, y, width) {
-  ctx.beginPath();
-  ctx.ellipse(x, y, width, width * 0.35, 0, 0, Math.PI * 2);
-  ctx.fillStyle = '#0b051b99';
-  ctx.fill();
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(1, 0.38);
+  const fade = ctx.createRadialGradient(0, 0, width * 0.25, 0, 0, width);
+  fade.addColorStop(0, '#080412ae');
+  fade.addColorStop(1, '#08041200');
+  ctx.fillStyle = fade;
+  ctx.fillRect(-width, -width, width * 2, width * 2);
+  ctx.restore();
 }
 
 function actor(ctx, enemy, player, time) {
   const large = enemy.kind === 'boss';
   const color = AMMO[enemy.pending || (large ? 'pierce' : enemy.kind)].color;
   shadow(ctx, enemy.x, enemy.y + (large ? 28 : 14), large ? 28 : 15);
-  const gated = enemy.factoryGate;
-  const palette = gated ? gatePalette : large ? bossPalette : enemy.kind === 'spread' ? drPalette : pinkPalette;
-  sprite(ctx, gated ? gate : large ? boss : drone, palette, enemy.x, enemy.y + Math.sin(time * 5 + enemy.id) * 2,
-    large ? 4 : 2.5);
+  const bob = Math.sin(time * (large ? 3.3 : 4.7) + enemy.id);
+  sprite(ctx, enemy.factoryGate ? 'gate' : enemy.kind, enemy.x, enemy.y + bob * 2.4,
+    { tilt: bob * (large ? 0.025 : 0.065) });
   if (enemy.guarded) {
-    ring(ctx, enemy.x, enemy.y, enemy.radius + 4, '#ffb969', 2);
-    for (const side of [-1, 1]) {
-      ctx.fillStyle = '#ffbb694d';
-      ctx.fillRect(enemy.x + side * 23 - 7, enemy.y - 29, 14, 58);
+    const radius = enemy.radius + 5;
+    ring(ctx, enemy.x, enemy.y, radius, '#ffbc755d');
+    ctx.save();
+    ctx.shadowColor = '#ff974d';
+    ctx.shadowBlur = 9;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#ffd491';
+    ctx.lineWidth = 3;
+    for (const angle of [0, Math.PI]) {
+      ctx.beginPath();
+      ctx.arc(enemy.x, enemy.y, radius, angle - 0.7, angle + 0.7);
+      ctx.stroke();
     }
+    ctx.restore();
   }
   if (enemy.windup > 0) {
     const angle = Math.atan2(player.y - enemy.y, player.x - enemy.x);
@@ -188,7 +180,7 @@ function attract(ctx, time) {
     const x = 180 + side * (38 + (i * 29) % 120);
     shotSprite(ctx, { x, y, angle: side * 0.5 + 1.57, kind: i % 3 ? 'pierce' : 'spread' });
   }
-  sprite(ctx, pilot, pilotPalette, guest.x, guest.y + 87, 3);
+  sprite(ctx, 'pilot', guest.x, guest.y + 87, { scale: 1.12 });
   shield(ctx, { x: guest.x, y: guest.y + 87 }, false, -1);
 }
 
@@ -221,6 +213,8 @@ function conveyor(ctx, belt, time) {
 export function renderer(canvas) {
   const ctx = canvas.getContext('2d');
   ctx.scale(canvas.width / FIELD.width, canvas.height / FIELD.height);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   return function render(run, time) {
     ctx.clearRect(0, 0, FIELD.width, FIELD.height);
     if (!run) {
@@ -248,9 +242,12 @@ export function renderer(canvas) {
       ctx.restore();
     }
     shadow(ctx, player.x, player.y + 12, 12);
-    if (player.invulnerable <= 0 || Math.floor(player.invulnerable * 22) % 2 === 0) {
-      sprite(ctx, pilot, pilotPalette, player.x, player.y, 2.6, Math.cos(player.angle) < -0.2);
-    }
+    const facing = Math.cos(player.angle);
+    ctx.save();
+    if (player.invulnerable > 0) ctx.globalAlpha = 0.65 + 0.35 * Math.cos(player.invulnerable * 42);
+    sprite(ctx, 'pilot', player.x, player.y + Math.sin(time * 5.5) * 1.25,
+      { flip: facing < -0.2, tilt: facing * 0.045 });
+    ctx.restore();
     if (player.shield) {
       const angle = target ? Math.atan2(target.y - player.y, target.x - player.x) : player.angle;
       shield(ctx, player, run.charge.length >= capacity(run), angle);
