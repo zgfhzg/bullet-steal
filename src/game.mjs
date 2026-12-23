@@ -22,6 +22,7 @@ const bossHud = $('#bossHud');
 const bossFill = $('#bossFill');
 const bossName = $('#bossName');
 const bossStatus = $('#bossStatus');
+const runLabel = $('#runLabel');
 const equipped = $('#equipped');
 const render = renderer(arena);
 const menu = panel.innerHTML;
@@ -32,6 +33,11 @@ const directions = new Map([
 ]);
 
 let mode = 'normal';
+let gameType = 'campaign';
+let startStage = 0;
+const progressKey = 'bullet-steal-unlocked';
+const recordKey = 'bullet-steal-best-';
+let checkpoint;
 let run = null;
 let paused = false;
 let movement = null;
@@ -47,9 +53,45 @@ let warnedRift = new Set();
 for (let i = 0; i < MAX_HP; i++) health.append(document.createElement('i'));
 panel.tabIndex = -1;
 
-function begin() {
+function readNumber(key) {
+  try {
+    const value = Number(localStorage.getItem(key));
+    return Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0;
+  } catch { return 0; }
+}
+
+function writeNumber(key, value) {
+  try { localStorage.setItem(key, String(value)); } catch { /* play remains available */ }
+}
+
+function duration(seconds) {
+  const total = Math.floor(seconds);
+  return Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0');
+}
+
+function refreshMenu() {
+  const campaign = gameType === 'campaign';
+  panel.querySelector('input[name=gameType][value=' + gameType + ']').checked = true;
+  panel.querySelector('input[name=difficulty][value=' + mode + ']').checked = true;
+  $('#modeDetail').textContent = MODES[mode].detail;
+  $('#gameTypeDetail').textContent = campaign
+    ? STAGES.length + '개 구역을 클리어해 다음 스테이지를 해금하세요.'
+    : '20초마다 강화 · ' + MODES[mode].label + ' 최고 기록 ' + duration(readNumber(recordKey + mode));
+  $('#stagePicker').hidden = !campaign;
+  const select = $('#stageSelect');
+  select.replaceChildren(...STAGES.map((stage, index) => {
+    const unlocked = index <= readNumber(progressKey);
+    const option = new Option((index + 1) + '. ' + stage.name + (unlocked ? '' : ' · 잠김'), index);
+    option.disabled = !unlocked;
+    return option;
+  }));
+  select.value = String(startStage);
+}
+
+function loadRun(next) {
   clearInput();
-  run = createRun(mode);
+  run = next;
+  checkpoint = structuredClone(run);
   paused = false;
   accumulator = 0;
   previousPhase = '';
@@ -66,6 +108,14 @@ function begin() {
   updateHud();
 }
 
+function begin() {
+  loadRun(createRun(mode, gameType, gameType === 'campaign' ? startStage : 0));
+}
+
+function retry() {
+  loadRun(structuredClone(checkpoint));
+}
+
 function showMenu() {
   clearInput();
   run = null;
@@ -77,8 +127,7 @@ function showMenu() {
   brief.hidden = true;
   pauseButton.hidden = true;
   hud.hidden = true;
-  panel.querySelector('input[value=' + mode + ']').checked = true;
-  $('#modeDetail').textContent = MODES[mode].detail;
+  refreshMenu();
   $('#start').focus({ preventScroll: true });
 }
 
@@ -151,12 +200,14 @@ function showReward() {
 function syncStage() {
   const stage = run ? stageFor(run) : STAGES[0];
   machine.dataset.stage = stage.id;
+  machine.dataset.theme = stage.theme;
   machine.setAttribute('aria-label', stage.name);
   arena.setAttribute('aria-label', stage.name + ' 전투 화면');
 }
 
 function nextStage() {
   if (!advanceStage(run)) return;
+  checkpoint = structuredClone(run);
   previousPhase = '';
   accumulator = 0;
   warnedRift.clear();
@@ -166,13 +217,28 @@ function nextStage() {
 }
 
 function showResult(phase) {
-  const stage = stageFor(run);
-  const following = phase === 'stageClear' ? STAGES[run.stage + 1] : null;
-  const stats = '훔친 탄 ' + run.stats.captured + '발 · 발사 ' + run.stats.shots + '회 · 전투 ' + Math.floor(run.stats.time) + '초';
-  showPanel(phase === 'lost' ? '전투 종료' : stage.clearTitle, stats, { stageLabel: MODES[run.mode].label + ' · ' + stage.name });
-  if (following) button(following.name + '으로 이동', nextStage);
-  button('다시 출격', begin, following ? 'secondary' : 'primary');
-  button('난이도 선택', showMenu, 'secondary');
+  if (run.survival) {
+    const time = Math.floor(run.stats.time);
+    const key = recordKey + run.mode;
+    const previous = readNumber(key);
+    if (time > previous) writeNumber(key, time);
+    showPanel('생존 종료', '생존 ' + duration(time) + ' · 최고 ' + duration(Math.max(previous, time)) +
+      ' · 위협 ' + run.survival.tier + '단계', { stageLabel: MODES[run.mode].label + ' · 무한 모드' });
+    button('다시 생존하기', retry);
+  } else {
+    const stage = stageFor(run);
+    const following = phase === 'stageClear' ? STAGES[run.stage + 1] : null;
+    if (following && run.stage + 1 > readNumber(progressKey)) writeNumber(progressKey, run.stage + 1);
+    const stats = '훔친 탄 ' + run.stats.captured + '발 · 발사 ' + run.stats.shots + '회 · 전투 ' + duration(run.stats.time);
+    const title = phase === 'lost' ? '전투 종료' : phase === 'won' ? '전 스테이지 클리어' : stage.clearTitle;
+    showPanel(title, stats, { stageLabel: (run.stage + 1) + '/' + STAGES.length + ' · ' + stage.name });
+    if (following) button(following.name + '으로 이동', nextStage);
+    else button(phase === 'lost' ? '이 스테이지 재도전' : '첫 스테이지 다시 시작', phase === 'lost' ? retry : () => {
+      startStage = 0;
+      begin();
+    });
+  }
+  button('모드 선택', showMenu, 'secondary');
 }
 
 function pause() {
@@ -184,7 +250,7 @@ function pause() {
   pauseButton.hidden = true;
   showPanel('일시정지', '전투가 멈췄어요.');
   button('계속하기', resume);
-  button('난이도 선택', showMenu, 'secondary');
+  button('모드 선택', showMenu, 'secondary');
 }
 
 function resume() {
@@ -207,7 +273,7 @@ function phaseChanged() {
   overlay.hidden = playing;
   if (phase === 'entry') {
     const stage = stageFor(run);
-    brief.textContent = run.wave === 2
+    brief.textContent = run.survival ? '가능한 한 오래 살아남으세요' : run.wave === 2
       ? '보스 · ' + stage.bossName
       : '웨이브 ' + (run.wave + 1) + ' · ' + stage.briefs[run.wave];
   }
@@ -220,9 +286,10 @@ function phaseChanged() {
 
 function updateHud() {
   const player = run.player;
-  const boss = run.enemies.find(enemy => enemy.kind === 'boss');
+  const boss = run.enemies.find(enemy => enemy.kind === 'boss' && enemy.hp > 0);
   const full = run.charge.length === capacity(run);
-  const key = [run.stage, run.wave, run.phase, player.hp, player.shield, run.charge, run.items, boss?.hp, boss?.guarded].join(':');
+  const time = run.survival ? duration(run.stats.time) : '';
+  const key = [time, run.survival?.tier, run.stage, run.wave, run.phase, player.hp, player.shield, run.charge, run.items, boss?.hp, boss?.guarded].join(':');
   if (key === hudKey) return;
   hudKey = key;
   [...health.children].forEach((pip, index) => pip.classList.toggle('empty', index >= player.hp));
@@ -234,7 +301,10 @@ function updateHud() {
     slot.className = run.charge[index] || '';
     return slot;
   }));
-  wave.textContent = run.wave === 2 ? '보스' : '웨이브 ' + (run.wave + 1) + ' / 2';
+  runLabel.textContent = run.survival
+    ? '위협 ' + run.survival.tier + '단계'
+    : (run.stage + 1) + '/' + STAGES.length + ' · ' + stageFor(run).name;
+  wave.textContent = run.survival ? time : run.wave === 2 ? '보스' : '웨이브 ' + (run.wave + 1) + ' / 2';
   shieldButton.classList.toggle('active', player.shield);
   shieldButton.classList.toggle('full', full);
   shieldButton.querySelector('span').textContent = player.shield ? '떼면 발사' : '흡수';
@@ -245,7 +315,7 @@ function updateHud() {
   if (boss) {
     const stage = stageFor(run);
     bossName.textContent = stage.bossName;
-    bossStatus.hidden = stage.id !== 'factory';
+    bossStatus.hidden = !stage.guard;
     if (!bossStatus.hidden) bossStatus.textContent = boss.guarded ? '방패 닫힘 · 관통탄 유효' : '핵 노출';
     bossFill.style.width = (boss.hp / boss.maxHp * 100) + '%';
   }
@@ -301,9 +371,14 @@ function moveVector() {
 }
 
 panel.addEventListener('change', event => {
-  if (event.target.name !== 'difficulty') return;
-  mode = event.target.value;
-  $('#modeDetail').textContent = MODES[mode].detail;
+  if (event.target.id === 'stageSelect') {
+    startStage = Number(event.target.value);
+    return;
+  }
+  if (event.target.name === 'difficulty') mode = event.target.value;
+  else if (event.target.name === 'gameType') gameType = event.target.value;
+  else return;
+  refreshMenu();
 });
 panel.addEventListener('click', event => {
   if (event.target.closest('#start')) begin();
@@ -411,4 +486,5 @@ function frame(now) {
   render(run, run ? run.time : now / 1000);
   requestAnimationFrame(frame);
 }
+refreshMenu();
 requestAnimationFrame(frame);

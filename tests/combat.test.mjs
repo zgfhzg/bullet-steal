@@ -1,3 +1,4 @@
+import { STAGES } from '../src/stages.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { advanceStage, cancelShield, capacity, createRun, enterBoss, equip, release, step, targetFor } from '../src/combat.mjs';
@@ -186,4 +187,87 @@ test('the gate blocks spread but takes piercing shots and periodically exposes i
   release(run);
   for (let i = 0; i < 30; i++) step(run, dt);
   assert.ok(gate.hp < gate.maxHp - 3);
+});
+
+
+test('a campaign can clear all 12 stages with persistent state and a final win', () => {
+  const run = createRun('easy');
+  const cleared = [];
+  for (let i = 0; i < 120 * 900; i++) {
+    if (run.phase === 'lost') assert.fail('Lost in ' + STAGES[run.stage].name);
+    if (run.phase === 'won') {
+      cleared.push(run.stage);
+      break;
+    }
+    if (run.phase === 'stageClear') {
+      cleared.push(run.stage);
+      assert.equal(advanceStage(run), true);
+    }
+    if (run.phase === 'reward') enterBoss(run);
+    let move;
+    if (run.phase === 'fight') {
+      if (run.charge.length >= 2) release(run);
+      run.player.shield = true;
+      const target = targetFor(run);
+      if (target) {
+        const dx = target.x - run.player.x;
+        const dy = target.y - run.player.y;
+        const distance = Math.hypot(dx, dy);
+        if (distance > 104) move = { x: dx / distance, y: dy / distance };
+      }
+    }
+    step(run, dt, move, () => 0);
+  }
+  assert.equal(run.phase, 'won');
+  assert.deepEqual(cleared, Array.from({ length: 12 }, (_, index) => index));
+  assert.equal(advanceStage(run), false);
+});
+
+test('survival escalates at 20 seconds, spawns a boss at 60, and ends only on defeat', () => {
+  const run = createRun('normal', 'endless');
+  startFight(run);
+  assert.equal(run.stats.time, 0);
+  let initialSpeed;
+  let lateSpeed;
+  let peak = 0;
+  let rift = false;
+  for (let i = 0; i < 120 * 65; i++) {
+    run.player.invulnerable = 1;
+    step(run, dt);
+    const { time } = run.stats;
+    if (time < 10) initialSpeed ??= run.shots.find(shot => shot.kind === 'spread')?.vx;
+    if (time > 49) {
+      const shot = run.shots.find(shot => shot.kind === 'spread' && Math.hypot(shot.vx, shot.vy) > 120);
+      lateSpeed ||= !!shot;
+      rift ||= run.shots.some(shot => shot.kind === 'rift');
+    }
+    peak = Math.max(peak, run.enemies.length);
+  }
+  assert.equal(run.survival.tier, 4);
+  assert.ok(Math.abs(initialSpeed) <= 108 && lateSpeed && rift);
+  assert.ok(peak > 3 && peak <= 9);
+  assert.ok(run.enemies.some(enemy => enemy.kind === 'boss'));
+  assert.equal(run.phase, 'fight');
+  assert.equal(advanceStage(run), false);
+  run.player.hp = 1;
+  run.player.invulnerable = 0;
+  incoming(run, 'rift');
+  step(run, dt);
+  assert.equal(run.phase, 'lost');
+  const finalTime = run.stats.time;
+  step(run, 30);
+  assert.equal(run.stats.time, finalTime);
+});
+
+test('mirror projectiles reflect once at a side wall', () => {
+  const run = createRun('normal', 'campaign', STAGES.findIndex(stage => stage.id === 'mirror'));
+  startFight(run);
+  const shot = { x: 14, y: 300, vx: -240, vy: 0, kind: 'spread', friendly: false };
+  run.shots.push(shot);
+  step(run, dt);
+  assert.equal(shot.vx, 240);
+  assert.equal(shot.reflected, true);
+  shot.x = 346;
+  step(run, dt);
+  assert.equal(shot.vx, 240);
 });

@@ -173,3 +173,26 @@ kbd { margin-left: 2px; font-size: 9px; }
   border-color: #b87956;
 }
 #bossStatus { display: inline-block; margin-top: 4px; color: #ffdbaf; text-shadow: 0 1px 3px #12081c; }
+
+.game-types { grid-template-columns: repeat(2, 1fr); }
+.stage-picker { display: grid; gap: 4px; margin: 0 0 9px; font-size: 11px; color: var(--muted); font-weight: 750; }
+.stage-picker select { font: inherit; font-size: 13px; min-height: 35px; border: 1px solid #7b539b; border-radius: 6px; background: #251637; color: #f4eaff; padding: 5px 8px; }
+.round-hud { display: grid; justify-items: center; text-align: center; }
+#runLabel { font-size: 10px; font-weight: 800; color: #e0cced; }
+.boss-hud { top: 67px; }
+.machine[data-theme="factory"],
+.machine[data-theme="garden"] { background-image: url("assets/magnetic-factory.webp"); }
+.machine[data-theme="vault"],
+.machine[data-theme="rift"] { background-image: url("assets/bullet-vault.webp"); }
+.machine[data-theme="mirror"] {
+  background-image: linear-gradient(#235ab87a, #235ab87a), url("assets/scrap-station.webp");
+}
+.machine[data-theme="rift"] {
+  background-image: linear-gradient(#71382355, #71382355), url("assets/bullet-vault.webp");
+}
+.machine[data-theme="garden"] {
+  background-image: linear-gradient(#1464447a, #1464447a), url("assets/magnetic-factory.webp");
+}
+.machine[data-theme="mirror"],
+.machine[data-theme="rift"],
+.machine[data-theme="garden"] { background-blend-mode: color, normal; }

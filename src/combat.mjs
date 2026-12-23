@@ -20,9 +20,10 @@ export const ITEMS = {
 };
 const TAU = Math.PI * 2;
 
-export function createRun(mode) {
+export function createRun(mode, gameType = 'campaign', stage = 0) {
   return {
-    mode, stage: 0, phase: 'entry', wave: 0, time: 0, phaseTime: 0.9, charge: [],
+    mode, stage, survival: gameType === 'endless' ? { tier: 1, nextSpawn: 0, nextBoss: 60, spawned: 0 } : null,
+    phase: 'entry', wave: 0, time: 0, phaseTime: 0.9, charge: [],
     player: { x: 180, y: 456, hp: MAX_HP, radius: 10, invulnerable: 0, shield: false, angle: -Math.PI / 2 },
     enemies: [], shots: [], effects: [], items: [], offers: [], nextEnemyId: 1, stats: { captured: 0, shots: 0, time: 0 }
   };
@@ -52,11 +53,14 @@ export function targetFor(run) {
 
 function spawnEnemy(run, spec, index) {
   const boss = spec.kind === 'boss';
-  const factoryGate = boss && stageFor(run).id === 'factory';
-  const maxHp = boss ? stageFor(run).bossHp : run.wave === 0 ? 6 : 9;
+  const stage = stageFor(run);
+  const hasGuard = boss && stage.guard === true;
+  const tier = run.survival?.tier ?? 1;
+  const maxHp = boss ? stage.bossHp + Math.min(36, (tier - 1) * 3)
+    : (run.wave === 0 ? 6 : 9) + Math.min(6, Math.floor((tier - 1) / 2));
   return {
     ...spec, id: run.nextEnemyId++, originX: spec.x, originY: spec.y, radius: boss ? 32 : 17,
-    maxHp, hp: maxHp, factoryGate, guarded: factoryGate, guardTime: 0, pattern: 0, flash: 0, windup: 0,
+    maxHp, hp: maxHp, hasGuard, guarded: hasGuard, guardTime: 0, pattern: 0, flash: 0, windup: 0,
     timer: 0.55 + index * (run.mode === 'easy' ? 0.82 : 0.25)
   };
 }
@@ -126,7 +130,7 @@ export function equip(run, item, slot = run.items.length) {
 }
 
 export function advanceStage(run) {
-  if (run.phase !== 'stageClear' || run.stage + 1 >= STAGES.length) return false;
+  if (run.survival || run.phase !== 'stageClear' || run.stage + 1 >= STAGES.length) return false;
   const fresh = createRun(run.mode);
   Object.assign(run, fresh, { stage: run.stage + 1, items: run.items, stats: run.stats });
   return true;
@@ -148,47 +152,76 @@ function constrain(player) {
 
 function nextAttack(run, enemy, index) {
   const boss = enemy.kind === 'boss';
-  if (run.mode === 'hard' && ((boss && enemy.pattern % 4 === 2) ||
+  const attack = stageFor(run).attack;
+  const tier = run.survival?.tier ?? 1;
+  const specialRift = (!run.survival && ['rift', 'storm'].includes(attack)) || tier >= 3;
+  if ((run.mode === 'hard' || specialRift) && ((boss && enemy.pattern % 4 === 2) ||
       (!boss && index === 0 && enemy.pattern % 4 === 3))) return 'rift';
   if (!boss) return enemy.kind;
-  if (stageFor(run).id === 'factory') return enemy.pattern % 3 === 1 ? 'spread' : 'pierce';
+  if (attack === 'needle') return enemy.pattern % 3 === 1 ? 'spread' : 'pierce';
   return enemy.pattern % 2 === 0 ? 'spread' : 'pierce';
 }
 
 function enemyAttack(run, enemy, kind) {
   const mode = MODES[run.mode];
+  const stage = stageFor(run);
+  const tier = run.survival?.tier ?? 1;
+  const speedScale = 1 + Math.min(0.85, (tier - 1) * 0.075);
   const aim = Math.atan2(run.player.y - enemy.y, run.player.x - enemy.x);
   const boss = enemy.kind === 'boss';
   const count = kind === 'rift' ? (boss ? 3 : 1) : boss ? 5 : kind === 'spread' ? 3 : run.mode === 'easy' ? 1 : 2;
   const width = kind === 'pierce' ? 0.28 : boss ? 0.75 : 0.40;
+  const speed = mode.speed * speedScale * (kind === 'rift' ? 0.72 : kind === 'pierce' ? 1.17 : 1);
   for (let i = 0; i < count; i++) {
-    const angle = aim + (count === 1 ? 0 : (i / (count - 1) - 0.5) * width);
-    const speed = mode.speed * (kind === 'rift' ? 0.72 : kind === 'pierce' ? 1.17 : 1);
+    const offset = count === 1 ? 0 : (i / (count - 1) - 0.5) * width;
+    const angle = aim + offset + (boss && stage.attack === 'mirror' ? (enemy.pattern % 2 ? -0.55 : 0.55) : 0);
     run.shots.push(projectile(enemy.x, enemy.y, angle, speed, kind, false));
   }
-  if (boss && run.mode !== 'easy' && enemy.pattern % 2 === 1) {
+  if (boss && (stage.attack === 'ring' || run.mode !== 'easy' || tier >= 4) && enemy.pattern % 2 === 1) {
     const offset = enemy.pattern * 0.41;
     for (let i = 0; i < 10; i++) {
       const angle = offset + i * TAU / 10;
-      run.shots.push(projectile(enemy.x, enemy.y, angle, mode.speed * 0.73, 'spread', false));
+      run.shots.push(projectile(enemy.x, enemy.y, angle, mode.speed * speedScale * 0.73, 'spread', false));
     }
   }
-  if (boss && stageFor(run).id === 'station' && enemy.pattern % 4 === 3 && run.enemies.filter(other => other.hp > 0).length === 1) {
+  if (boss && ['station', 'vault'].includes(stage.attack ?? stage.id) &&
+      enemy.pattern % 4 === 3 && run.enemies.filter(other => other.hp > 0).length === 1) {
     for (const side of [-1, 1]) {
       run.enemies.push(spawnEnemy(run, { x: 180 + side * 82, y: 248, kind: 'spread' }, side === 1 ? 2 : 1));
     }
   }
 }
 
+function updateSurvival(run) {
+  const survival = run.survival;
+  const elapsed = run.stats.time;
+  survival.tier = Math.floor(elapsed / 20) + 1;
+  const maxEnemies = Math.min(9, 2 + survival.tier);
+  run.enemies = run.enemies.filter(enemy => enemy.hp > 0);
+  if (elapsed >= survival.nextBoss && !run.enemies.some(enemy => enemy.kind === 'boss')) {
+    run.enemies.push(spawnEnemy(run, { x: 180, y: 138, kind: 'boss' }, 0));
+    survival.nextBoss = (Math.floor(elapsed / 60) + 1) * 60;
+  }
+  if (elapsed < survival.nextSpawn || run.enemies.length >= maxEnemies) return;
+  const positions = [[88,192],[267,197],[180,125],[62,301],[298,298],[121,153],[240,153],[180,236]];
+  const [x, y] = positions[survival.spawned % positions.length];
+  const kind = survival.spawned % 2 ? 'pierce' : 'spread';
+  run.enemies.push(spawnEnemy(run, { x, y, kind }, 0));
+  survival.spawned++;
+  survival.nextSpawn = elapsed + Math.max(1.05, 3.8 - (survival.tier - 1) * 0.38);
+}
+
 function updateEnemies(run, dt) {
   const mode = MODES[run.mode];
-  let singleAttack = run.mode === 'easy' && run.enemies.some(enemy => enemy.hp > 0 && enemy.windup > 0);
+  const tier = run.survival?.tier ?? 1;
+  const sequential = run.mode === 'easy' && tier < 3;
+  let singleAttack = sequential && run.enemies.some(enemy => enemy.hp > 0 && enemy.windup > 0);
   run.enemies.forEach((enemy, index) => {
     if (enemy.hp <= 0) return;
     const boss = enemy.kind === 'boss';
     const factory = stageFor(run).id === 'factory';
-    const drift = run.wave > 0 && !factory ? (boss ? 30 : 25) : 0;
-    if (enemy.factoryGate) {
+    const drift = (run.wave > 0 || run.survival) && !factory ? (boss ? 30 : 25) : 0;
+    if (enemy.hasGuard) {
       enemy.guardTime = (enemy.guardTime + dt) % 4.8;
       enemy.guarded = enemy.guardTime < 3.0;
     }
@@ -200,7 +233,8 @@ function updateEnemies(run, dt) {
       if (enemy.windup === 0) {
         enemyAttack(run, enemy, enemy.pending);
         enemy.pattern++;
-        enemy.timer = mode.interval * (run.mode === 'easy' && !boss ? run.enemies.length * 0.75 : 1);
+        const pacing = sequential && !boss ? run.enemies.length * 0.75 : 1;
+        enemy.timer = Math.max(0.40, mode.interval * pacing / (1 + (tier - 1) * 0.10));
       }
       return;
     }
@@ -208,7 +242,7 @@ function updateEnemies(run, dt) {
     if (enemy.timer <= 0 && !singleAttack) {
       enemy.pending = nextAttack(run, enemy, index);
       enemy.windup = enemy.pending === 'rift' ? 0.67 : 0.34;
-      if (run.mode === 'easy') singleAttack = true;
+      if (sequential) singleAttack = true;
     }
   });
 }
@@ -228,6 +262,9 @@ function hitEnemy(run, shot, enemy) {
   }
   enemy.hp = Math.max(0, enemy.hp - shot.damage);
   enemy.flash = 0.1;
+  if (run.survival && enemy.kind === 'boss' && enemy.hp === 0) {
+    run.player.hp = Math.min(MAX_HP, run.player.hp + 1);
+  }
   shot.struck.add(enemy.id);
   shot.hits -= 1;
   addEffect(run, enemy.x, enemy.y, '#a6fff8', enemy.hp === 0 ? 62 : 23);
@@ -263,6 +300,13 @@ function updateShots(run, dt) {
         player.invulnerable = 0.86;
         addEffect(run, player.x, player.y, '#ff6894', 36);
       }
+    }
+    if (!shot.friendly && !shot.dead && !shot.reflected && stageFor(run).attack === 'mirror' &&
+        ((shot.x < 13 && shot.vx < 0) || (shot.x > FIELD.width - 13 && shot.vx > 0))) {
+      shot.x = Math.max(13, Math.min(FIELD.width - 13, shot.x));
+      shot.vx *= -1;
+      shot.angle = Math.atan2(shot.vy, shot.vx);
+      shot.reflected = true;
     }
     shot.dead ||= shot.x < -30 || shot.y < 35 || shot.x > FIELD.width + 30 || shot.y > FIELD.height - 5;
   }
@@ -312,13 +356,14 @@ export function step(run, dt, move = { x: 0, y: 0 }, random = Math.random) {
     return;
   }
   run.stats.time += dt;
+  if (run.survival) updateSurvival(run);
   updateEnemies(run, dt);
   updateShots(run, dt);
   if (player.hp === 0) {
     cancelShield(run);
     run.phase = 'lost';
-  } else if (run.enemies.every(enemy => enemy.hp === 0) ||
-      (run.wave === 2 && run.enemies.some(enemy => enemy.kind === 'boss' && enemy.hp === 0))) {
+  } else if (!run.survival && (run.enemies.every(enemy => enemy.hp === 0) ||
+      (run.wave === 2 && run.enemies.some(enemy => enemy.kind === 'boss' && enemy.hp === 0)))) {
     endWave(run, random);
   }
 }

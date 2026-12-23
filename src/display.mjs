@@ -50,7 +50,7 @@ function actor(ctx, enemy, player, time) {
   const color = AMMO[enemy.pending || (large ? 'pierce' : enemy.kind)].color;
   shadow(ctx, enemy.x, enemy.y + (large ? 28 : 14), large ? 28 : 15);
   const bob = Math.sin(time * (large ? 3.3 : 4.7) + enemy.id);
-  sprite(ctx, enemy.factoryGate ? 'gate' : enemy.kind, enemy.x, enemy.y + bob * 2.4,
+  sprite(ctx, enemy.hasGuard ? 'gate' : enemy.kind, enemy.x, enemy.y + bob * 2.4,
     { tilt: bob * (large ? 0.025 : 0.065) });
   if (enemy.guarded) {
     const radius = enemy.radius + 5;

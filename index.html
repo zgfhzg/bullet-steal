@@ -26,7 +26,7 @@
 
     <div class="hud" id="hud" hidden>
       <div class="hud-side"><span>체력</span><div id="health" aria-label="체력"></div></div>
-      <div class="wave" id="wave">웨이브 1 / 2</div>
+      <div class="round-hud"><span id="runLabel"></span><div class="wave" id="wave">웨이브 1 / 2</div></div>
       <div class="hud-side ammo-side">
         <span>저장 탄</span><strong id="ammo">0/6</strong>
         <div id="ammoSlots" aria-hidden="true"></div>
@@ -51,9 +51,15 @@
 
     <div class="overlay" id="overlay">
       <div class="panel" id="panel" aria-labelledby="panelTitle">
-        <span class="stage-label">고철 정거장 → 자기장 공장</span>
-        <h2 id="panelTitle">적의 탄을 훔쳐<br>되쏘세요</h2>
-        <p>왼손으로 이동하고 오른손으로 탄을 모으세요.<br>방패 버튼을 떼는 순간 발사해요.</p>
+        <span class="stage-label">탄환 도둑</span>
+        <h2 id="panelTitle">출격 모드 선택</h2>
+        <fieldset class="modes game-types">
+          <legend>게임 모드</legend>
+          <label><input type="radio" name="gameType" value="campaign" checked><span>스테이지</span></label>
+          <label><input type="radio" name="gameType" value="endless"><span>무한 모드</span></label>
+        </fieldset>
+        <p id="gameTypeDetail" class="mode-detail"></p>
+        <label class="stage-picker" id="stagePicker">출격 스테이지<select id="stageSelect"></select></label>
         <fieldset class="modes">
           <legend>난이도</legend>
           <label><input type="radio" name="difficulty" value="easy"><span>쉬움</span></label>
