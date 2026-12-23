@@ -3,6 +3,7 @@ import { STAGES, stageFor } from './stages.mjs';
 import { renderer } from './display.mjs';
 
 const $ = selector => document.querySelector(selector);
+const pageRoot = document.documentElement;
 const arena = $('#arena');
 const machine = $('.machine');
 const overlay = $('#overlay');
@@ -118,6 +119,7 @@ function retry() {
 
 function showMenu() {
   clearInput();
+  pageRoot.classList.remove('playing');
   run = null;
   paused = false;
   syncStage();
@@ -244,6 +246,7 @@ function showResult(phase) {
 function pause() {
   if (!run || paused || (run.phase !== 'fight' && run.phase !== 'entry')) return;
   paused = true;
+  pageRoot.classList.remove('playing');
   clearInput();
   input.hidden = true;
   brief.hidden = true;
@@ -267,6 +270,7 @@ function phaseChanged() {
   previousPhase = phase;
   syncStage();
   const playing = phase === 'entry' || phase === 'fight';
+  pageRoot.classList.toggle('playing', playing);
   pauseButton.hidden = !playing;
   input.hidden = !playing;
   brief.hidden = phase !== 'entry';
@@ -434,7 +438,12 @@ for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     dropShield(type === 'pointerup');
   });
 }
-shieldButton.addEventListener('contextmenu', event => event.preventDefault());
+// Safari dispatches native gesture events in addition to gameplay pointer events.
+for (const type of ['selectstart', 'dragstart', 'contextmenu', 'dblclick', 'gesturestart', 'gesturechange']) {
+  document.addEventListener(type, event => {
+    if (pageRoot.classList.contains('playing')) event.preventDefault();
+  }, { capture: true, passive: false });
+}
 
 window.addEventListener('keydown', event => {
   if (event.code === 'Escape') {

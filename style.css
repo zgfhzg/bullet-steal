@@ -22,6 +22,14 @@ body {
 button { font: inherit; cursor: pointer; touch-action: manipulation; }
 button:focus-visible, .modes input:focus-visible + span { outline: 2px solid var(--mint); outline-offset: 3px; }
 
+html.playing, html.playing .cabinet { touch-action: none; }
+html.playing body, html.playing .cabinet * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
 .cabinet {
   width: min(100% - 32px, 476px, (100dvh - 124px) * .66);
   min-width: min(100% - 20px, 300px);
@@ -68,7 +76,6 @@ button:focus-visible, .modes input:focus-visible + span { outline: 2px solid var
   border: 1px solid #824ca2;
   background: #1f1037 url("assets/scrap-station.webp") center / 100% 100% no-repeat;
   box-shadow: 0 16px 42px #080510a0, 0 0 0 3px #42205055;
-  touch-action: none;
 }
 
 canvas { display: block; width: 100%; height: 100%; }
