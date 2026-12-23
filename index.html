@@ -68,6 +68,7 @@
         </fieldset>
         <p id="modeDetail" class="mode-detail">두 종류의 탄막이 겹쳐요.</p>
         <button class="primary" id="start" type="button">출격 <span aria-hidden="true">↗</span></button>
+        <button class="secondary" id="guideOpen" type="button" aria-haspopup="dialog">게임 소개 · 조작법</button>
       </div>
     </div>
   </section>
@@ -78,5 +79,36 @@
     <span class="keyboard">키보드 <kbd>WASD</kbd> <kbd>Space</kbd></span>
   </footer>
 </main>
+
+<dialog id="helpDialog" class="help-dialog" aria-labelledby="helpTitle">
+  <div class="help-frame">
+    <header class="help-head">
+      <h2 id="helpTitle">탄환 도둑 플레이 가이드</h2>
+      <p>적의 탄을 훔쳐 되쏘는 탄막 슈팅 게임이에요.</p>
+    </header>
+    <div class="help-body">
+      <img class="help-image" src="assets/guide-battle.webp" alt="조종사가 방패를 켠 채 청소 로봇을 상대하는 전투 화면" width="402" height="260">
+      <section aria-labelledby="helpControls">
+        <h3 id="helpControls">두 엄지로 조작해요</h3>
+        <img class="help-image" src="assets/guide-controls.webp" alt="왼쪽 이동 스틱과 오른쪽 청록색 방패 버튼" width="402" height="126">
+        <dl class="help-controls">
+          <div><dt>왼쪽 · 이동</dt><dd>화면 왼쪽을 누른 채 가고 싶은 방향으로 드래그해요.</dd></div>
+          <div><dt>오른쪽 · 흡수와 발사</dt><dd>방패를 누르면 적의 탄을 모으고, 손을 떼면 조준 표시가 붙은 적에게 되쏴요.</dd></div>
+        </dl>
+        <p class="help-note">저장량이 가득 차거나 갈라진 주황색 탄이 오면 피하세요. PC에서는 방향키나 WASD로 이동하고 스페이스바를 누르고 떼어 흡수·발사해요.</p>
+      </section>
+      <section aria-labelledby="helpModes">
+        <h3 id="helpModes">게임 모드</h3>
+        <dl class="help-controls">
+          <div><dt>스테이지</dt><dd>보스를 쓰러뜨려 다음 구역을 열어요. 총 12개예요.</dd></div>
+          <div><dt>무한 모드</dt><dd>오래 버틸수록 적의 공격이 거세져요. 최고 생존 시간에 도전하세요.</dd></div>
+        </dl>
+      </section>
+    </div>
+    <form method="dialog" class="help-footer">
+      <button class="primary" id="guideClose" autofocus>메뉴로 가기</button>
+    </form>
+  </div>
+</dialog>
 </body>
 </html>

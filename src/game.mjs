@@ -8,6 +8,7 @@ const arena = $('#arena');
 const machine = $('.machine');
 const overlay = $('#overlay');
 const panel = $('#panel');
+const helpDialog = $('#helpDialog');
 const moveZone = $('#moveZone');
 const shieldButton = $('#shield');
 const stick = $('#stick');
@@ -38,6 +39,7 @@ let gameType = 'campaign';
 let startStage = 0;
 const progressKey = 'bullet-steal-unlocked';
 const recordKey = 'bullet-steal-best-';
+const helpSeenKey = 'bullet-steal-help-seen';
 let checkpoint;
 let run = null;
 let paused = false;
@@ -386,6 +388,11 @@ panel.addEventListener('change', event => {
 });
 panel.addEventListener('click', event => {
   if (event.target.closest('#start')) begin();
+  if (event.target.closest('#guideOpen')) helpDialog.showModal();
+});
+helpDialog.addEventListener('close', () => {
+  writeNumber(helpSeenKey, 1);
+  $('#guideOpen')?.focus({ preventScroll: true });
 });
 pauseButton.addEventListener('click', pause);
 
@@ -496,4 +503,5 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 refreshMenu();
+if (!readNumber(helpSeenKey)) helpDialog.showModal();
 requestAnimationFrame(frame);
