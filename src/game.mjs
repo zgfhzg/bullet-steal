@@ -1,4 +1,5 @@
-import { MAX_HP, ITEMS, MODES, cancelShield, capacity, createRun, enterBoss, equip, isFighting, release, step } from './combat.mjs';
+import { MAX_HP, ITEMS, MODES, advanceStage, cancelShield, capacity, createRun, enterBoss, equip, isFighting, release, step } from './combat.mjs';
+import { STAGES, stageFor } from './stages.mjs';
 import { renderer } from './display.mjs';
 
 const $ = selector => document.querySelector(selector);
@@ -19,6 +20,8 @@ const wave = $('#wave');
 const brief = $('#brief');
 const bossHud = $('#bossHud');
 const bossFill = $('#bossFill');
+const bossName = $('#bossName');
+const bossStatus = $('#bossStatus');
 const equipped = $('#equipped');
 const render = renderer(arena);
 const menu = panel.innerHTML;
@@ -67,6 +70,7 @@ function showMenu() {
   clearInput();
   run = null;
   paused = false;
+  syncStage();
   panel.innerHTML = menu;
   overlay.hidden = false;
   input.hidden = true;
@@ -78,7 +82,7 @@ function showMenu() {
   $('#start').focus({ preventScroll: true });
 }
 
-function showPanel(title, detail, { stageLabel = '고철 정거장' } = {}) {
+function showPanel(title, detail, { stageLabel = stageFor(run).name } = {}) {
   panel.replaceChildren();
   const tag = document.createElement('span');
   tag.className = 'stage-label';
@@ -103,16 +107,32 @@ function button(label, action, className = 'primary', parent = panel) {
   return control;
 }
 
+function enterBossWith(item, slot) {
+  if (item && !equip(run, item, slot)) return;
+  enterBoss(run);
+  phaseChanged();
+  updateHud();
+}
+
+function showReplacement(id) {
+  showPanel('교체할 장비', ITEMS[id].label + '을 장착할 슬롯을 고르세요.');
+  run.items.forEach((item, slot) => {
+    button(ITEMS[item].label + ' 교체', () => enterBossWith(id, slot), 'secondary');
+  });
+  button('뒤로', showReward, 'secondary');
+}
+
 function showReward() {
-  showPanel('아이템 선택', '청소 로봇을 상대할 장비를 고르세요.');
+  const stage = stageFor(run);
+  showPanel('아이템 선택', stage.bossName + '을 상대할 장비를 고르세요. 장착 ' + run.items.length + '/2');
   const list = document.createElement('div');
   list.className = 'item-list';
   panel.append(list);
   for (const id of run.offers) {
     const item = ITEMS[id];
     const choice = button('', () => {
-      equip(run, id);
-      enterBoss(run);
+      if (run.items.length === 2) showReplacement(id);
+      else enterBossWith(id);
     }, 'item-choice', list);
     const icon = document.createElement('i');
     icon.setAttribute('aria-hidden', 'true');
@@ -125,14 +145,33 @@ function showReward() {
     copy.append(label, detail);
     choice.append(icon, copy);
   }
-  button('장비 없이 계속', () => enterBoss(run), 'secondary');
+  button(run.items.length ? '현재 장비 유지' : '장비 없이 계속', () => enterBossWith(), 'secondary');
 }
 
-function showResult(won) {
-  showPanel(won ? '정거장 확보' : '전투 종료',
-    '훔친 탄 ' + run.stats.captured + '발 · 발사 ' + run.stats.shots + '회 · 전투 ' + Math.floor(run.stats.time) + '초',
-    { stageLabel: MODES[run.mode].label + ' · 고철 정거장' });
-  button('다시 출격', begin);
+function syncStage() {
+  const stage = run ? stageFor(run) : STAGES[0];
+  machine.dataset.stage = stage.id;
+  machine.setAttribute('aria-label', stage.name);
+  arena.setAttribute('aria-label', stage.name + ' 전투 화면');
+}
+
+function nextStage() {
+  if (!advanceStage(run)) return;
+  previousPhase = '';
+  accumulator = 0;
+  warnedRift.clear();
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  phaseChanged();
+  updateHud();
+}
+
+function showResult(phase) {
+  const stage = stageFor(run);
+  const following = phase === 'stageClear' ? STAGES[run.stage + 1] : null;
+  const stats = '훔친 탄 ' + run.stats.captured + '발 · 발사 ' + run.stats.shots + '회 · 전투 ' + Math.floor(run.stats.time) + '초';
+  showPanel(phase === 'lost' ? '전투 종료' : stage.clearTitle, stats, { stageLabel: MODES[run.mode].label + ' · ' + stage.name });
+  if (following) button(following.name + '으로 이동', nextStage);
+  button('다시 출격', begin, following ? 'secondary' : 'primary');
   button('난이도 선택', showMenu, 'secondary');
 }
 
@@ -160,18 +199,22 @@ function phaseChanged() {
   const phase = run.phase;
   if (phase === previousPhase) return;
   previousPhase = phase;
+  syncStage();
   const playing = phase === 'entry' || phase === 'fight';
   pauseButton.hidden = !playing;
   input.hidden = !playing;
   brief.hidden = phase !== 'entry';
   overlay.hidden = playing;
   if (phase === 'entry') {
-    brief.textContent = ['웨이브 1 · 탄환을 흡수하세요', '웨이브 2', '보스 · 청소 로봇'][run.wave];
+    const stage = stageFor(run);
+    brief.textContent = run.wave === 2
+      ? '보스 · ' + stage.bossName
+      : '웨이브 ' + (run.wave + 1) + ' · ' + stage.briefs[run.wave];
   }
   if (!playing) {
     clearInput();
     if (phase === 'reward') showReward();
-    else showResult(phase === 'won');
+    else showResult(phase);
   }
 }
 
@@ -179,7 +222,7 @@ function updateHud() {
   const player = run.player;
   const boss = run.enemies.find(enemy => enemy.kind === 'boss');
   const full = run.charge.length === capacity(run);
-  const key = [run.wave, run.phase, player.hp, player.shield, run.charge, run.items, boss?.hp].join(':');
+  const key = [run.stage, run.wave, run.phase, player.hp, player.shield, run.charge, run.items, boss?.hp, boss?.guarded].join(':');
   if (key === hudKey) return;
   hudKey = key;
   [...health.children].forEach((pip, index) => pip.classList.toggle('empty', index >= player.hp));
@@ -199,7 +242,13 @@ function updateHud() {
   equipped.hidden = !run.items.length;
   equipped.textContent = run.items.map(id => ITEMS[id].icon + ' ' + ITEMS[id].label).join(' · ');
   bossHud.hidden = !boss;
-  if (boss) bossFill.style.width = (boss.hp / boss.maxHp * 100) + '%';
+  if (boss) {
+    const stage = stageFor(run);
+    bossName.textContent = stage.bossName;
+    bossStatus.hidden = stage.id !== 'factory';
+    if (!bossStatus.hidden) bossStatus.textContent = boss.guarded ? '방패 닫힘 · 관통탄 유효' : '핵 노출';
+    bossFill.style.width = (boss.hp / boss.maxHp * 100) + '%';
+  }
 }
 
 function clearInput() {

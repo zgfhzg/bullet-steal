@@ -1,5 +1,15 @@
 import { AMMO, FIELD, capacity, targetFor } from './combat.mjs';
 
+import { stageFor } from './stages.mjs';
+
+const gate = [
+  '....oooo......oooo....', '..ooddddo....oddddoo..', '.owllllldoooodlllllwo.',
+  'ooldddddddllddddddloo', 'oldlddddddwwdddddddlo',
+  'oldlddddowccwodddldlo', 'oldlddddwccccwdddldlo', 'oldlddddwccccwdddldlo',
+  'oldlddddowccwodddldlo', 'oldlddddddwwdddddddlo',
+  '.oldddddddlldddddldo.', '..ooddddo....oddddoo..', '....oooo......oooo....'
+];
+const gatePalette = { o: '#281525', d: '#764252', l: '#ed995d', w: '#ffefd0', c: '#8fffe1' };
 const pilot = [
   '.......ooo.....', '......owwwo....', '.....owwccto...', '.....owcccto...',
   '.....omcccto...', '...oommoooo....', '..ommomwwmo....', 'ommo.omwmooo...',
@@ -55,9 +65,17 @@ function actor(ctx, enemy, player, time) {
   const large = enemy.kind === 'boss';
   const color = AMMO[enemy.pending || (large ? 'pierce' : enemy.kind)].color;
   shadow(ctx, enemy.x, enemy.y + (large ? 28 : 14), large ? 28 : 15);
-  const palette = large ? bossPalette : enemy.kind === 'spread' ? drPalette : pinkPalette;
-  sprite(ctx, large ? boss : drone, palette, enemy.x, enemy.y + Math.sin(time * 5 + enemy.id) * 2,
+  const gated = enemy.factoryGate;
+  const palette = gated ? gatePalette : large ? bossPalette : enemy.kind === 'spread' ? drPalette : pinkPalette;
+  sprite(ctx, gated ? gate : large ? boss : drone, palette, enemy.x, enemy.y + Math.sin(time * 5 + enemy.id) * 2,
     large ? 4 : 2.5);
+  if (enemy.guarded) {
+    ring(ctx, enemy.x, enemy.y, enemy.radius + 4, '#ffb969', 2);
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = '#ffbb694d';
+      ctx.fillRect(enemy.x + side * 23 - 7, enemy.y - 29, 14, 58);
+    }
+  }
   if (enemy.windup > 0) {
     const angle = Math.atan2(player.y - enemy.y, player.x - enemy.x);
     const length = enemy.pending === 'rift' ? 60 : 34;
@@ -174,6 +192,32 @@ function attract(ctx, time) {
   shield(ctx, { x: guest.x, y: guest.y + 87 }, false, -1);
 }
 
+function conveyor(ctx, belt, time) {
+  const { x, y, width, height, speed } = belt;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, width, height);
+  ctx.clip();
+  ctx.fillStyle = '#351e2deb';
+  ctx.fillRect(x, y, width, height);
+  const offset = ((time * speed % 27) + 27) % 27;
+  ctx.strokeStyle = '#ba775287';
+  ctx.lineWidth = 2;
+  for (let mark = x - 27 + offset; mark < x + width + 12; mark += 27) {
+    const middle = y + height / 2;
+    const tip = mark + Math.sign(speed) * 8;
+    ctx.beginPath();
+    ctx.moveTo(mark, middle - 7);
+    ctx.lineTo(tip, middle);
+    ctx.lineTo(mark, middle + 7);
+    ctx.stroke();
+  }
+  ctx.restore();
+  ctx.strokeStyle = '#df9269b0';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(x, y, width, height);
+}
+
 export function renderer(canvas) {
   const ctx = canvas.getContext('2d');
   ctx.scale(canvas.width / FIELD.width, canvas.height / FIELD.height);
@@ -183,6 +227,7 @@ export function renderer(canvas) {
       attract(ctx, time);
       return;
     }
+    for (const belt of stageFor(run).belts[run.wave]) conveyor(ctx, belt, time);
     const player = run.player;
     const target = targetFor(run);
     for (const enemy of run.enemies) {

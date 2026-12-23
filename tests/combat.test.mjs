@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cancelShield, capacity, createRun, enterBoss, equip, release, step, targetFor } from '../src/combat.mjs';
+import { advanceStage, cancelShield, capacity, createRun, enterBoss, equip, release, step, targetFor } from '../src/combat.mjs';
 
 const dt = 1 / 120;
 const startFight = run => {
@@ -98,7 +98,7 @@ test('a defeated drone winding up does not block the next easy attack', () => {
 test('two waves reach a frozen reward and the boss can be cleared', () => {
   const run = createRun('normal');
   const completed = new Set();
-  for (let i = 0; i < 120 * 105 && !['won', 'lost'].includes(run.phase); i++) {
+  for (let i = 0; i < 120 * 105 && !['stageClear', 'lost'].includes(run.phase); i++) {
     let movement;
     completed.add(run.wave + ':' + run.phase);
     if (run.phase === 'reward') {
@@ -122,6 +122,68 @@ test('two waves reach a frozen reward and the boss can be cleared', () => {
     step(run, dt, movement, () => 0);
   }
   assert.deepEqual([...completed], ['0:entry', '0:fight', '1:entry', '1:fight', '1:reward', '2:entry', '2:fight']);
-  assert.equal(run.phase, 'won');
+  assert.equal(run.phase, 'stageClear');
   assert.ok(run.stats.shots > 0 && run.stats.captured > 0);
+});
+
+
+test('the station result continues to the factory with gear and cumulative stats', () => {
+  const run = createRun('hard');
+  run.items.push('cell');
+  run.charge.push('spread', 'pierce');
+  run.player.hp = 2;
+  run.stats.captured = 18;
+  assert.equal(advanceStage(run), false);
+  run.phase = 'stageClear';
+  assert.equal(advanceStage(run), true);
+  assert.equal(advanceStage(run), false);
+  assert.equal(run.stage, 1);
+  assert.equal(run.mode, 'hard');
+  assert.equal(run.player.hp, 6);
+  assert.equal(run.charge.length, 0);
+  assert.equal(capacity(run), 8);
+  assert.equal(run.stats.captured, 18);
+  run.offers = ['core'];
+  assert.equal(equip(run, 'core'), true);
+  assert.deepEqual(run.items, ['cell', 'core']);
+});
+
+test('factory conveyors push the pilot only during combat and inside the belt', () => {
+  const run = createRun('normal');
+  run.phase = 'stageClear';
+  advanceStage(run);
+  Object.assign(run.player, { x: 180, y: 350 });
+  step(run, dt);
+  assert.equal(run.player.x, 180);
+  startFight(run);
+  step(run, dt);
+  assert.ok(run.player.x > 180);
+  run.player.y = 420;
+  const previousX = run.player.x;
+  step(run, dt);
+  assert.equal(run.player.x, previousX);
+});
+
+test('the gate blocks spread but takes piercing shots and periodically exposes its core', () => {
+  const run = createRun('normal');
+  run.phase = 'stageClear';
+  advanceStage(run);
+  run.phase = 'reward';
+  enterBoss(run);
+  startFight(run);
+  const [gate] = run.enemies;
+  run.player.y = gate.y + 61;
+  run.charge = ['spread'];
+  release(run);
+  for (let i = 0; i < 30; i++) step(run, dt);
+  assert.equal(gate.hp, gate.maxHp);
+  run.charge = ['pierce'];
+  release(run);
+  for (let i = 0; i < 30; i++) step(run, dt);
+  assert.equal(gate.hp, gate.maxHp - 3);
+  while (gate.guarded) step(run, dt);
+  run.charge = ['spread'];
+  release(run);
+  for (let i = 0; i < 30; i++) step(run, dt);
+  assert.ok(gate.hp < gate.maxHp - 3);
 });

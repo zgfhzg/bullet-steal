@@ -31,7 +31,8 @@
         <div id="ammoSlots" aria-hidden="true"></div>
       </div>
       <div class="boss-hud" id="bossHud" hidden>
-        <span>청소 로봇</span><div class="boss-track"><div id="bossFill"></div></div>
+        <span id="bossName">청소 로봇</span><div class="boss-track"><div id="bossFill"></div></div>
+        <span id="bossStatus" hidden></span>
       </div>
     </div>
 
@@ -49,7 +50,7 @@
 
     <div class="overlay" id="overlay">
       <div class="panel" id="panel" aria-labelledby="panelTitle">
-        <span class="stage-label">고철 정거장</span>
+        <span class="stage-label">고철 정거장 → 자기장 공장</span>
         <h2 id="panelTitle">적의 탄을 훔쳐<br>되쏘세요</h2>
         <p>왼손으로 이동하고 오른손으로 탄을 모으세요.<br>방패 버튼을 떼는 순간 발사해요.</p>
         <fieldset class="modes">

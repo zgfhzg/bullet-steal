@@ -1,3 +1,5 @@
+import { STAGES, stageFor } from './stages.mjs';
+
 export const FIELD = { width: 360, height: 640, x: 180, y: 316, rx: 168, ry: 250 };
 export const MAX_HP = 6;
 export const AMMO = {
@@ -16,17 +18,11 @@ export const ITEMS = {
   mixer: { label: '혼합기', icon: '✦', detail: '두 종류를 함께 쏘면 첫 적을 맞힐 때 탄이 퍼져요.' },
   cell: { label: '여분 셀', icon: '▤', detail: '방패의 저장 한도가 8발이 돼요.' }
 };
-const WAVE_LAYOUTS = [
-  [{ x: 108, y: 199, kind: 'spread' }, { x: 252, y: 199, kind: 'pierce' }],
-  [{ x: 83, y: 213, kind: 'spread' }, { x: 277, y: 213, kind: 'pierce' },
-   { x: 180, y: 153, kind: 'spread' }],
-  [{ x: 180, y: 176, kind: 'boss' }]
-];
 const TAU = Math.PI * 2;
 
 export function createRun(mode) {
   return {
-    mode, phase: 'entry', wave: 0, time: 0, phaseTime: 0.9, charge: [],
+    mode, stage: 0, phase: 'entry', wave: 0, time: 0, phaseTime: 0.9, charge: [],
     player: { x: 180, y: 456, hp: MAX_HP, radius: 10, invulnerable: 0, shield: false, angle: -Math.PI / 2 },
     enemies: [], shots: [], effects: [], items: [], offers: [], nextEnemyId: 1, stats: { captured: 0, shots: 0, time: 0 }
   };
@@ -56,16 +52,17 @@ export function targetFor(run) {
 
 function spawnEnemy(run, spec, index) {
   const boss = spec.kind === 'boss';
-  const maxHp = boss ? 34 : run.wave === 0 ? 6 : 9;
+  const factoryGate = boss && stageFor(run).id === 'factory';
+  const maxHp = boss ? stageFor(run).bossHp : run.wave === 0 ? 6 : 9;
   return {
     ...spec, id: run.nextEnemyId++, originX: spec.x, originY: spec.y, radius: boss ? 32 : 17,
-    maxHp, hp: maxHp, pattern: 0, flash: 0, windup: 0,
+    maxHp, hp: maxHp, factoryGate, guarded: factoryGate, guardTime: 0, pattern: 0, flash: 0, windup: 0,
     timer: 0.55 + index * (run.mode === 'easy' ? 0.82 : 0.25)
   };
 }
 
 function startWave(run) {
-  run.enemies = WAVE_LAYOUTS[run.wave].map((spec, index) => spawnEnemy(run, spec, index));
+  run.enemies = stageFor(run).waves[run.wave].map((spec, index) => spawnEnemy(run, spec, index));
   run.phase = 'fight';
 }
 
@@ -128,6 +125,13 @@ export function equip(run, item, slot = run.items.length) {
   return true;
 }
 
+export function advanceStage(run) {
+  if (run.phase !== 'stageClear' || run.stage + 1 >= STAGES.length) return false;
+  const fresh = createRun(run.mode);
+  Object.assign(run, fresh, { stage: run.stage + 1, items: run.items, stats: run.stats });
+  return true;
+}
+
 export function enterBoss(run) {
   if (run.phase !== 'reward') return;
   run.wave = 2;
@@ -147,6 +151,7 @@ function nextAttack(run, enemy, index) {
   if (run.mode === 'hard' && ((boss && enemy.pattern % 4 === 2) ||
       (!boss && index === 0 && enemy.pattern % 4 === 3))) return 'rift';
   if (!boss) return enemy.kind;
+  if (stageFor(run).id === 'factory') return enemy.pattern % 3 === 1 ? 'spread' : 'pierce';
   return enemy.pattern % 2 === 0 ? 'spread' : 'pierce';
 }
 
@@ -168,7 +173,7 @@ function enemyAttack(run, enemy, kind) {
       run.shots.push(projectile(enemy.x, enemy.y, angle, mode.speed * 0.73, 'spread', false));
     }
   }
-  if (boss && enemy.pattern % 4 === 3 && run.enemies.filter(other => other.hp > 0).length === 1) {
+  if (boss && stageFor(run).id === 'station' && enemy.pattern % 4 === 3 && run.enemies.filter(other => other.hp > 0).length === 1) {
     for (const side of [-1, 1]) {
       run.enemies.push(spawnEnemy(run, { x: 180 + side * 82, y: 248, kind: 'spread' }, side === 1 ? 2 : 1));
     }
@@ -181,7 +186,12 @@ function updateEnemies(run, dt) {
   run.enemies.forEach((enemy, index) => {
     if (enemy.hp <= 0) return;
     const boss = enemy.kind === 'boss';
-    const drift = run.wave > 0 ? (boss ? 30 : 25) : 0;
+    const factory = stageFor(run).id === 'factory';
+    const drift = run.wave > 0 && !factory ? (boss ? 30 : 25) : 0;
+    if (enemy.factoryGate) {
+      enemy.guardTime = (enemy.guardTime + dt) % 4.8;
+      enemy.guarded = enemy.guardTime < 3.0;
+    }
     enemy.x = enemy.originX + Math.sin(run.time * (boss ? 1 : 1.45) + index * 2) * drift;
     enemy.y = enemy.originY + Math.cos(run.time * 1.6 + index) * (drift ? 7 : 0);
     enemy.flash = Math.max(0, enemy.flash - dt);
@@ -211,6 +221,11 @@ function touching(shot, startX, startY, circle, radius) {
 }
 
 function hitEnemy(run, shot, enemy) {
+  if (enemy.guarded && shot.kind !== 'pierce') {
+    shot.hits = 0;
+    addEffect(run, shot.x, shot.y, '#ffc273', 17);
+    return;
+  }
   enemy.hp = Math.max(0, enemy.hp - shot.damage);
   enemy.flash = 0.1;
   shot.struck.add(enemy.id);
@@ -270,7 +285,7 @@ function endWave(run, random) {
     }
     run.phase = 'reward';
   } else {
-    run.phase = 'won';
+    run.phase = run.stage + 1 < STAGES.length ? 'stageClear' : 'won';
   }
 }
 
@@ -284,6 +299,11 @@ export function step(run, dt, move = { x: 0, y: 0 }, random = Math.random) {
   const length = Math.max(1, Math.hypot(move.x, move.y));
   player.x += move.x / length * 186 * dt;
   player.y += move.y / length * 186 * dt;
+  if (isFighting(run)) {
+    const belt = stageFor(run).belts[run.wave].find(({ x, y, width, height }) =>
+      player.x >= x && player.x <= x + width && player.y >= y && player.y <= y + height);
+    if (belt) player.x += belt.speed * dt;
+  }
   constrain(player);
   if (move.x || move.y) player.angle = Math.atan2(move.y, move.x);
   if (run.phase === 'entry') {
