@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#11091f">
+  <title>탄환 도둑 · Bullet Steal</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="src/game.mjs"></script>
+</head>
+<body>
+<main class="cabinet">
+  <header class="masthead">
+    <div class="brand">
+      <span class="brand-icon" aria-hidden="true">◇</span>
+      <div><h1>탄환 도둑</h1><p>BULLET STEAL</p></div>
+    </div>
+    <button class="icon-button" id="pause" type="button" aria-label="일시정지" hidden>
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+    </button>
+  </header>
+
+  <section class="machine" aria-label="고철 정거장">
+    <canvas id="arena" width="720" height="1280" aria-label="고철 정거장 전투 화면"></canvas>
+
+    <div class="hud" id="hud" hidden>
+      <div class="hud-side"><span>체력</span><div id="health" aria-label="체력"></div></div>
+      <div class="wave" id="wave">웨이브 1 / 2</div>
+      <div class="hud-side ammo-side">
+        <span>저장 탄</span><strong id="ammo">0/6</strong>
+        <div id="ammoSlots" aria-hidden="true"></div>
+      </div>
+      <div class="boss-hud" id="bossHud" hidden>
+        <span>청소 로봇</span><div class="boss-track"><div id="bossFill"></div></div>
+      </div>
+    </div>
+
+    <div class="input-layer" id="input" hidden>
+      <div id="moveZone" aria-label="왼쪽 터치 영역으로 이동"></div>
+      <div class="stick" id="stick" aria-hidden="true"><i></i></div>
+      <button class="shield-button" id="shield" type="button" aria-label="누르고 있으면 흡수, 떼면 발사">
+        <svg aria-hidden="true" width="27" height="28" viewBox="0 0 32 32" fill="none"><path d="M16 3 27 8v8c0 6-5 10-11 13C10 26 5 22 5 16V8z" stroke="currentColor" stroke-width="2"/><path d="m17 9-6 8h5l-1 6 6-8h-5z" fill="currentColor"/></svg>
+        <span>흡수</span>
+      </button>
+      <div id="equipped" class="equipped" aria-label="장착 아이템" hidden></div>
+    </div>
+
+    <div class="brief" id="brief" aria-live="polite" hidden></div>
+
+    <div class="overlay" id="overlay">
+      <div class="panel" id="panel" aria-labelledby="panelTitle">
+        <span class="stage-label">고철 정거장</span>
+        <h2 id="panelTitle">적의 탄을 훔쳐<br>되쏘세요</h2>
+        <p>왼손으로 이동하고 오른손으로 탄을 모으세요.<br>방패 버튼을 떼는 순간 발사해요.</p>
+        <fieldset class="modes">
+          <legend>난이도</legend>
+          <label><input type="radio" name="difficulty" value="easy"><span>쉬움</span></label>
+          <label><input type="radio" name="difficulty" value="normal" checked><span>보통</span></label>
+          <label><input type="radio" name="difficulty" value="hard"><span>어려움</span></label>
+        </fieldset>
+        <p id="modeDetail" class="mode-detail">두 종류의 탄막이 겹쳐요.</p>
+        <button class="primary" id="start" type="button">출격 <span aria-hidden="true">↗</span></button>
+      </div>
+    </div>
+  </section>
+
+  <footer class="guide" aria-label="조작법">
+    <span><i aria-hidden="true">✥</i> 왼쪽 드래그 <b>이동</b></span>
+    <span><i aria-hidden="true">◇</i> 누르기 / 떼기 <b>흡수 / 발사</b></span>
+    <span class="keyboard">키보드 <kbd>WASD</kbd> <kbd>Space</kbd></span>
+  </footer>
+</main>
+</body>
+</html>
